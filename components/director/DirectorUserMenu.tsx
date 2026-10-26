@@ -21,7 +21,12 @@ export default function DirectorUserMenu({ staffName, role, branchName }: { staf
   const router = useRouter();
 
   async function handleLogout() {
-    await fetch("/api/logout", { method: "POST" });
+    const res = await fetch("/api/logout", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as { ssoLogoutUrl?: string };
+    if (data.ssoLogoutUrl) {
+      window.location.href = data.ssoLogoutUrl;
+      return;
+    }
     router.push("/login");
     router.refresh();
   }

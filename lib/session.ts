@@ -10,6 +10,8 @@ export type SessionData = {
   role: string | null;
   issuedAt: number;
   mustChangePin?: boolean;
+  // 통합 로그인(academy-sso)으로 만든 세션 — 로그아웃 때 IdP 세션까지 끝낸다.
+  sso?: boolean;
 };
 
 // middleware.ts forwards the verified staff name as an x-staff-name header

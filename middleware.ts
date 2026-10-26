@@ -25,7 +25,9 @@ import { checkSessionActive } from "./lib/sessionGuard";
 // 라우트가 스스로 인증한다(서명 없으면 401). "/api/slack/file-archive"는 EXAM AI File Archive
 // Slack 앱의 Events URL — Slack signing secret으로 라우트가 스스로 인증한다.
 const PUBLIC_API_EXACT_PATHS = ["/api/login", "/api/slack/events", "/api/slack/file-archive", "/api/admin/reconciliation", "/api/files/archive"];
-const PUBLIC_API_PREFIX_PATHS = ["/api/cron/"];
+// "/api/sso/"는 통합 로그인 시작·콜백·back-channel logout — 세션 쿠키 전에 호출되고,
+// 콜백은 state+PKCE+id_token 서명으로, back-channel은 IdP가 서명한 logout_token으로 스스로 검증한다.
+const PUBLIC_API_PREFIX_PATHS = ["/api/cron/", "/api/sso/"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

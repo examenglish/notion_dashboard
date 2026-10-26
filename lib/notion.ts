@@ -410,6 +410,30 @@ async function staffSessionCutoffPayload(staffId: string, statusEntry?: StaffSta
   return merged;
 }
 
+// 통합 로그인(academy-sso) — IdP 사용자 id(sub)를 staff.source_payload.auth.ssoSubject에 기록한다(새 컬럼 없음).
+// back-channel logout 토큰에는 IdP sub만 오므로, 이 기록으로 어느 직원의 세션을 끊을지 찾는다.
+export async function recordStaffSsoSubject(staffId: string, subject: string): Promise<void> {
+  const row = await pgGetByNotionId("STAFF", staffId);
+  if (!row) return;
+  const payload = ((row.source_payload as Record<string, unknown> | null) ?? {}) as Record<string, unknown>;
+  const auth = ((payload.auth as Record<string, unknown> | undefined) ?? {}) as Record<string, unknown>;
+  if (auth.ssoSubject === subject) return;
+  await pgPatchByNotionId("STAFF", staffId, { source_payload: { ...payload, auth: { ...auth, ssoSubject: subject } } });
+}
+
+export async function findStaffIdBySsoSubject(subject: string): Promise<string | null> {
+  if (getDbProvider() !== "postgres" || !/^[0-9a-f-]{36}$/i.test(subject)) return null;
+  const rows = await pgQueryRaw("STAFF", `source_payload->auth->>ssoSubject=eq.${encodeURIComponent(subject)}`);
+  const row = rows[0];
+  return row ? ((row.notion_id as string | null) ?? (row.id as string)) : null;
+}
+
+// 그 직원의 모든 세션(통합 로그인·PIN 로그인 모두)을 지금 끊는다 — 비활성화·비밀번호 재설정과 같은 방식.
+export async function endStaffSessions(staffId: string): Promise<void> {
+  await pgPatchByNotionId("STAFF", staffId, { source_payload: await staffSessionCutoffPayload(staffId) });
+  revalidateTag(STAFF_CACHE_TAG);
+}
+
 // 계정 활성/비활성 변경 이력 — staff.source_payload.statusHistory에 쌓는다(새 컬럼 없음).
 export type StaffStatusChange = { active: boolean; at: string; byId: string | null; byName: string | null; reason: string };
 export type StaffActor = { id: string | null; name: string | null };

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 
@@ -11,6 +11,15 @@ function LoginForm() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const ssoError = params.get("sso_error");
+
+  useEffect(() => {
+    fetch("/api/sso/status")
+      .then((r) => r.json())
+      .then((d: { enabled?: boolean }) => setSsoEnabled(!!d.enabled))
+      .catch(() => setSsoEnabled(false));
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,12 +76,32 @@ function LoginForm() {
         />
 
         {error && <p className="error-text">{error}</p>}
+        {ssoError && (
+          <p className="error-text">
+            {ssoError === "disabled" ? "통합 로그인이 꺼져 있습니다." : ssoError === "unavailable" ? "통합 로그인 서버에 연결하지 못했습니다." : ssoError}
+          </p>
+        )}
 
         <div style={{ marginTop: 20 }}>
           <button type="submit" disabled={loading || !name.trim()} style={{ width: "100%" }}>
             {loading ? "확인 중..." : "로그인"}
           </button>
         </div>
+        {ssoEnabled && (
+          <div style={{ marginTop: 12 }}>
+            {/* 페이지 이동(라우터 아님): 서버가 IdP로 리다이렉트한다 */}
+            <button
+              type="button"
+              className="secondary"
+              style={{ width: "100%" }}
+              onClick={() => {
+                window.location.href = `/api/sso/start?next=${encodeURIComponent(params.get("next") ?? "/director")}`;
+              }}
+            >
+              학원 통합 로그인
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
