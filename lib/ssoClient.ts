@@ -39,6 +39,23 @@ export interface SsoPending {
   returnTo: string
 }
 
+interface JwtClaims {
+  iss?: string
+  aud?: string | string[]
+  iat?: number
+  exp?: number
+  nonce?: string
+  sub?: string
+  sid?: string
+  jti?: string
+  events?: Record<string, unknown>
+  name?: string
+  preferred_username?: string
+  academy?: SsoIdentity['academy']
+  branches?: SsoBranch[]
+  app_user_id?: string | null
+}
+
 interface Metadata {
   issuer: string
   authorization_endpoint: string
@@ -90,14 +107,14 @@ async function signingKey(issuer: string, kid: string | undefined) {
       if (!response.ok) throw new Error(`SSO JWKS fetch failed: ${response.status}`)
       jwksCache.set(jwks_uri, { at: Date.now(), keys: ((await response.json()) as { keys: JsonWebKey[] }).keys })
     }
-    const key = jwksCache.get(jwks_uri)!.keys.find((k: any) => k.kty === 'RSA' && (!kid || k.kid === kid))
+    const key = jwksCache.get(jwks_uri)!.keys.find((k: JsonWebKey & { kid?: string }) => k.kty === 'RSA' && (!kid || k.kid === kid))
     if (key) return crypto.subtle.importKey('jwk', key, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])
   }
   throw new Error('SSO signing key not found')
 }
 
 /** RS256 서명과 iss/aud/exp를 확인하고 payload를 돌려준다. */
-async function verifyJwt(config: SsoConfig, token: string): Promise<Record<string, any>> {
+async function verifyJwt(config: SsoConfig, token: string): Promise<JwtClaims & { iat: number }> {
   const parts = token.split('.')
   if (parts.length !== 3) throw new Error('malformed token')
   const header = JSON.parse(new TextDecoder().decode(fromBase64url(parts[0])))
@@ -105,14 +122,14 @@ async function verifyJwt(config: SsoConfig, token: string): Promise<Record<strin
   const key = await signingKey(config.issuer, header.kid)
   const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, fromBase64url(parts[2]), encoder.encode(`${parts[0]}.${parts[1]}`))
   if (!valid) throw new Error('bad token signature')
-  const payload = JSON.parse(new TextDecoder().decode(fromBase64url(parts[1])))
+  const payload = JSON.parse(new TextDecoder().decode(fromBase64url(parts[1]))) as JwtClaims
   const now = Math.floor(Date.now() / 1000)
   if (payload.iss !== config.issuer) throw new Error('token issuer mismatch')
   const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud]
   if (!audience.includes(config.clientId)) throw new Error('token audience mismatch')
   if (typeof payload.iat !== 'number' || payload.iat > now + CLOCK_SKEW_S) throw new Error('token issued in the future')
   if (payload.exp !== undefined && (typeof payload.exp !== 'number' || payload.exp < now - CLOCK_SKEW_S)) throw new Error('token expired')
-  return payload
+  return payload as JwtClaims & { iat: number }
 }
 
 /** 앱 안의 이동만 허용한다(열린 리다이렉트 방지). */
@@ -177,11 +194,12 @@ export async function completeLogin(config: SsoConfig, query: URLSearchParams, p
   if (claims.nonce !== pending.nonce) throw new Error('SSO nonce mismatch')
   if (typeof claims.exp !== 'number') throw new Error('SSO id_token without exp')
   if (!claims.app_user_id) throw new Error('SSO account is not linked to this app')
+  if (!claims.sub || !claims.academy) throw new Error('SSO id_token missing sub or academy')
   return {
     sub: claims.sub,
     sid: claims.sid,
-    name: claims.name,
-    loginId: claims.preferred_username,
+    name: claims.name ?? '',
+    loginId: claims.preferred_username ?? '',
     academy: claims.academy,
     branches: claims.branches ?? [],
     appUserId: String(claims.app_user_id),
