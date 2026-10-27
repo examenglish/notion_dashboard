@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 function backToLogin(req: NextRequest, message: string) {
   const url = new URL("/login", req.url);
-  url.searchParams.set("sso_error", message);
+  if (message) url.searchParams.set("sso_error", message);
   const res = NextResponse.redirect(url);
   res.cookies.set(SSO_PENDING_COOKIE, "", { path: "/api/sso", maxAge: 0 });
   return res;
@@ -16,6 +16,8 @@ function backToLogin(req: NextRequest, message: string) {
 export async function GET(req: NextRequest) {
   const config = ssoConfig(req.nextUrl.origin);
   if (!config) return backToLogin(req, "통합 로그인이 꺼져 있습니다.");
+  // 로그인 화면에서 "취소하고 돌아가기"를 누른 경우 — 오류 없이 로그인 화면으로
+  if (req.nextUrl.searchParams.get("error") === "access_denied") return backToLogin(req, "");
   const pending = decodePending(req.cookies.get(SSO_PENDING_COOKIE)?.value);
   let identity;
   try {
