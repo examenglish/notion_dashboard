@@ -2338,17 +2338,7 @@ export async function getTodaySchedule(today: string, viewerStaffId?: string) {
         .map((p) => ({ id: p.id, title: getTitle(p, "제목"), done: getCheckbox(p, "완료여부") }))
     : [];
 
-  // 일정 지침(유형=일정지침) — 날짜별로 각 일정 항목에 붙이는 메모. 어느 항목에
-  // 붙었는지는 제목 끝의 ⟪키⟫로 구분한다(아래 upsertScheduleGuide 참고).
-  const guides: Record<string, { id: string; memo: string }> = {};
-  for (const p of todoResults as any[]) {
-    if (getSelect(p, "유형") !== "일정지침") continue;
-    const key = parseGuideKey(getTitle(p, "제목"));
-    if (key) guides[key] = { id: p.id, memo: getRichText(p, "메모") };
-  }
-
   return {
-    guides,
     alarms,
     firstDays,
     newStudentEvents: withStudentInfo(byTypes(["신입생상담", "레벨체크"])),
@@ -2360,57 +2350,6 @@ export async function getTodaySchedule(today: string, viewerStaffId?: string) {
     counseling,
     inquiries: Array.from(inquiryMap.values()),
   };
-}
-
-// ---- 일정 지침 (DB⑱, 유형=일정지침) ----
-// 오늘의 일정 각 항목(또는 하루 전체, key="day")에 날짜별로 붙이는 지침 메모.
-// 새 DB/속성을 만들지 않으려고 DB⑱에 그대로 담고, 항목 연결 키는 제목 끝에
-// "⟪섹션:항목id⟫" 형태로 붙여둔다 — 노션에서 봐도 앞부분은 사람이 읽는 라벨.
-const GUIDE_KEY_RE = /⟪([^⟫]+)⟫\s*$/;
-
-function parseGuideKey(title: string): string | null {
-  return title.match(GUIDE_KEY_RE)?.[1] ?? null;
-}
-
-export async function upsertScheduleGuide(input: { date: string; key: string; label: string; memo: string }) {
-  const rows = await queryAllPages({
-    data_source_id: DB.TODO,
-    filter: {
-      and: [
-        { property: "유형", select: { equals: "일정지침" } },
-        { property: "예정일", date: { equals: input.date } },
-      ],
-    },
-  });
-  const existing = (rows as any[]).find((p) => parseGuideKey(getTitle(p, "제목")) === input.key);
-  const memo = input.memo.trim();
-
-  if (!memo) {
-    if (existing) await notion.pages.update({ page_id: existing.id, archived: true });
-    return;
-  }
-  const title = `[지침] ${input.label} ⟪${input.key}⟫`;
-  if (existing) {
-    await notion.pages.update({
-      page_id: existing.id,
-      properties: {
-        제목: { title: [{ text: { content: title } }] },
-        메모: { rich_text: chunkRichText(memo) },
-      } as any,
-    });
-    return;
-  }
-  await notion.pages.create({
-    parent: { data_source_id: DB.TODO } as any,
-    properties: {
-      제목: { title: [{ text: { content: title } }] },
-      유형: { select: { name: "일정지침" } },
-      예정일: { date: { start: input.date } },
-      메모: { rich_text: chunkRichText(memo) },
-      완료여부: { checkbox: false },
-      우선순위: { select: { name: "보통" } },
-    } as any,
-  });
 }
 
 // ---- 개인 할일 (DB⑱, 유형=개인할일) ----

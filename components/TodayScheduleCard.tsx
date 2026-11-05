@@ -61,11 +61,7 @@ type InquiryBrief = {
 };
 type PersonalTodoItem = { id: string; title: string; done: boolean };
 
-type GuideEntry = { id: string; memo: string };
-
 type Schedule = {
-  // 항목 키(`${섹션}:${항목id}`, 하루 전체는 "day") → 그날의 지침 메모
-  guides: Record<string, GuideEntry>;
   alarms: AlarmItem[];
   firstDays: FirstDayItem[];
   newStudentEvents: TodoItem[];
@@ -78,7 +74,7 @@ type Schedule = {
   inquiries: InquiryBrief[];
 };
 
-type SectionKey = Exclude<keyof Schedule, "guides">;
+type SectionKey = keyof Schedule;
 
 // 조교 클리닉/보강/재시/신입생상담은 DB⑱할일관리 기반이라 공용 수정·빠른등록
 // 모달(ScheduleEditModal/ScheduleQuickAddModal)을 그대로 재사용한다. 상담일지와
@@ -107,247 +103,6 @@ const SECTION_META: { key: SectionKey; title: string; readOnly?: boolean }[] = [
 function schoolGrade(school: string, gradeNum: string) {
   const s = school || "학교미상";
   return gradeNum ? `${s}(${gradeNum})` : s;
-}
-
-const DAY_GUIDE_KEY = "day";
-
-function guideKey(section: SectionKey, id: string) {
-  return `${section}:${id}`;
-}
-
-function itemSubject(section: SectionKey, item: any): string {
-  if (section === "personalTodos") return item.title;
-  return item.studentName || item.title || "-";
-}
-
-// "15:30", "3시 30분", "오후 4시" 같은 자유 입력 시간에서 정렬용 분(分)을
-// 뽑는다. 못 읽으면 null → 일정표에서 "시간 미정" 묶음으로 맨 아래.
-function parseTimeMinutes(raw: string): number | null {
-  const m = raw.match(/(\d{1,2})\s*(?::|시)\s*(\d{1,2})?/);
-  if (!m) return null;
-  let h = Number(m[1]);
-  const min = Number(m[2] ?? 0);
-  if (/오후|pm/i.test(raw) && h < 12) h += 12;
-  // 학원 수업은 오후가 대부분이라 "3:00"처럼 오전/오후 없이 1~9시면 오후로 본다.
-  else if (!/오전|am/i.test(raw) && h >= 1 && h <= 9) h += 12;
-  return h * 60 + min;
-}
-
-type TimetableRow = {
-  key: string;
-  section: SectionKey;
-  time: string;
-  minutes: number | null;
-  category: string;
-  subject: string;
-  detail: string;
-  label: string;
-};
-
-function buildTimetable(sched: Schedule): TimetableRow[] {
-  const rows: TimetableRow[] = [];
-  for (const meta of SECTION_META) {
-    for (const item of sched[meta.key] as any[]) {
-      let time = "";
-      let detail = "";
-      switch (meta.key) {
-        case "alarms":
-          detail = `${item.content || "내용 미기재"} (상담자: ${item.counselor || "-"})`;
-          break;
-        case "firstDays":
-          time = item.classTime || "";
-          detail = `${schoolGrade(item.school, item.gradeNum)} · ${item.status ?? "-"}`;
-          break;
-        case "personalTodos":
-          break;
-        case "counseling":
-          detail = `상담자: ${item.counselor || "-"} · ${item.content || "-"}`;
-          break;
-        case "inquiries":
-          detail = `${item.type ?? "-"} · ${item.done ? "처리완료" : "미처리"} · ${item.content || "-"}`;
-          break;
-        default:
-          time = item.time || "";
-          detail = [
-            item.school || item.gradeNum ? schoolGrade(item.school, item.gradeNum) : "",
-            item.owner && item.owner !== "-" ? `담당: ${item.owner}` : "",
-            meta.key === "reviewTasks" ? item.memo : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-      }
-      const subject = itemSubject(meta.key, item);
-      rows.push({
-        key: guideKey(meta.key, item.id),
-        section: meta.key,
-        time,
-        minutes: time ? parseTimeMinutes(time) : null,
-        category: meta.title,
-        subject,
-        detail,
-        label: `${meta.title} ${subject}`,
-      });
-    }
-  }
-  // 시간 있는 항목은 시간순, 시간 미정 항목은 원래 섹션 순서대로 맨 아래.
-  return rows
-    .map((r, i) => ({ r, i }))
-    .sort((a, b) => {
-      const am = a.r.minutes ?? Infinity;
-      const bm = b.r.minutes ?? Infinity;
-      return am === bm ? a.i - b.i : am - bm;
-    })
-    .map(({ r }) => r);
-}
-
-function GuideEditModal({
-  date,
-  title,
-  initial,
-  onClose,
-  onSave,
-}: {
-  date: string;
-  title: string;
-  initial: string;
-  onClose: () => void;
-  onSave: (memo: string) => Promise<string | null>;
-}) {
-  const [memo, setMemo] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(next: string) {
-    setSaving(true);
-    setError(null);
-    const err = await onSave(next);
-    setSaving(false);
-    if (err) setError(err);
-    else onClose();
-  }
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>📝 {title} 지침</h2>
-          <button type="button" className="secondary" onClick={onClose}>닫기</button>
-        </div>
-        <p className="muted" style={{ marginTop: 0 }}>
-          {formatDateLabel(date)} 일정표에 함께 출력됩니다. 이 날짜에만 저장돼요.
-        </p>
-        <textarea
-          value={memo}
-          onChange={(e) => setMemo(e.target.value)}
-          rows={6}
-          autoFocus
-          placeholder="예) 보강 전 지난주 단어시험 오답부터 확인, 학부모님께 결과 문자"
-          style={{ width: "100%" }}
-        />
-        {error && <p className="error-text">{error}</p>}
-        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button type="button" disabled={saving} onClick={() => save(memo)}>
-            {saving ? "저장 중..." : "저장"}
-          </button>
-          {initial && (
-            <button type="button" className="secondary" disabled={saving} onClick={() => save("")}>
-              지침 삭제
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TimetablePrintModal({
-  date,
-  sched,
-  onShift,
-  onToday,
-  onEditGuide,
-  onClose,
-}: {
-  date: string;
-  sched: Schedule | undefined;
-  onShift: (delta: number) => void;
-  onToday: () => void;
-  onEditGuide: (key: string, label: string) => void;
-  onClose: () => void;
-}) {
-  const rows = sched ? buildTimetable(sched) : [];
-  const dayGuide = sched?.guides[DAY_GUIDE_KEY]?.memo ?? "";
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box timetable-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header no-print">
-          <h2>🖨 일정표 출력</h2>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" disabled={!sched} onClick={() => window.print()}>인쇄</button>
-            <button type="button" className="secondary" onClick={onClose}>닫기</button>
-          </div>
-        </div>
-        <div className="no-print">
-          <DateNav date={date} onShift={onShift} onToday={onToday} />
-          <p className="muted" style={{ margin: "0 0 8px", fontSize: 13 }}>
-            행을 클릭하면 그 일정의 지침을 넣거나 고칠 수 있어요.
-          </p>
-        </div>
-        {!sched ? (
-          <p className="muted">불러오는 중...</p>
-        ) : (
-          <div className="print-area timetable-print">
-            <h1 className="timetable-title">
-              {process.env.NEXT_PUBLIC_BRANCH_NAME ?? ""} 일정표 · {formatDateLabel(date)}
-            </h1>
-            <div
-              className="timetable-day-guide schedule-item-clickable"
-              onClick={() => onEditGuide(DAY_GUIDE_KEY, "하루 전체")}
-            >
-              <strong>오늘의 지침</strong>
-              {dayGuide ? (
-                <div className="timetable-guide-text">{dayGuide}</div>
-              ) : (
-                <div className="muted no-print">클릭해서 하루 전체 지침을 적어주세요.</div>
-              )}
-            </div>
-            {rows.length === 0 ? (
-              <p className="muted">이 날짜에는 일정이 없습니다.</p>
-            ) : (
-              <table className="timetable-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: "13%" }}>시간</th>
-                    <th style={{ width: "15%" }}>구분</th>
-                    <th style={{ width: "34%" }}>일정</th>
-                    <th>지침</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => {
-                    const memo = sched.guides[r.key]?.memo ?? "";
-                    return (
-                      <tr key={r.key} className="schedule-item-clickable" onClick={() => onEditGuide(r.key, r.label)}>
-                        <td>{r.time || "시간 미정"}</td>
-                        <td>{r.category}</td>
-                        <td>
-                          <strong>{r.subject}</strong>
-                          {r.detail && <div className="muted">{r.detail}</div>}
-                        </td>
-                        <td className="timetable-guide-text">
-                          {memo || <span className="muted no-print">+ 지침</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
 }
 
 // Shared date-keyed cache so the 5 independently-navigable sections and the
@@ -908,8 +663,6 @@ export default function TodayScheduleCard({
   const [popup, setPopup] = useState<{ key: SectionKey; date: string } | null>(null);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [quickAdd, setQuickAdd] = useState<QuickAddTarget | null>(null);
-  const [guideEditing, setGuideEditing] = useState<{ date: string; key: string; label: string } | null>(null);
-  const [printDate, setPrintDate] = useState<string | null>(null);
 
   // 교재·시험자료 제작관리는 별도 DB(DB⑥)라 위 useScheduleCache(/api/today-schedule
   // 하나로 5개 섹션을 공유)에 끼워넣지 않고, 그 자체로 독립된 날짜 탐색기를
@@ -944,7 +697,6 @@ export default function TodayScheduleCard({
       return next;
     });
     setMaterialDate(globalDate);
-    setPrintDate((cur) => (cur ? globalDate : cur));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalDate]);
 
@@ -952,11 +704,6 @@ export default function TodayScheduleCard({
     Object.values(dates).forEach(ensureDate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dates]);
-
-  useEffect(() => {
-    if (printDate) ensureDate(printDate);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [printDate]);
 
   useEffect(() => {
     if (popup) ensureDate(popup.date);
@@ -1001,54 +748,7 @@ export default function TodayScheduleCard({
     onChanged?.();
   }
 
-  async function saveGuide(date: string, key: string, label: string, memo: string): Promise<string | null> {
-    try {
-      const res = await fetch("/api/schedule-guide", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, key, label, memo }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        return data.error ?? "저장에 실패했습니다.";
-      }
-      refetchDate(date);
-      return null;
-    } catch {
-      return "네트워크 오류가 발생했습니다.";
-    }
-  }
-
-  // 각 항목 오른쪽에 📝 지침 버튼을, 지침이 있으면 항목 아래에 그 내용을
-  // 붙인다 — 여기서 넣은 지침은 날짜별로 저장돼 "일정표 출력"에 함께 나온다.
   function renderItem(key: SectionKey, date: string): (item: any) => React.ReactNode {
-    const body = renderItemBody(key, date);
-    return (item: any) => {
-      const gk = guideKey(key, item.id);
-      const memo = cache[date]?.guides?.[gk]?.memo ?? "";
-      return (
-        <div className="schedule-guide-wrap">
-          <div className="schedule-guide-main">
-            <div style={{ flex: 1, minWidth: 0 }}>{body(item)}</div>
-            <button
-              type="button"
-              className="secondary schedule-edit-btn"
-              title="일정 지침"
-              onClick={(e) => {
-                e.stopPropagation();
-                setGuideEditing({ date, key: gk, label: `${SECTION_META.find((m) => m.key === key)?.title ?? ""} ${itemSubject(key, item)}` });
-              }}
-            >
-              📝
-            </button>
-          </div>
-          {memo && <div className="schedule-guide-memo">📌 {memo}</div>}
-        </div>
-      );
-    };
-  }
-
-  function renderItemBody(key: SectionKey, date: string): (item: any) => React.ReactNode {
     const editBtn = (item: any) => (
       <button
         type="button"
@@ -1273,15 +973,6 @@ export default function TodayScheduleCard({
 
   return (
     <>
-      <div className="schedule-print-toolbar">
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => setPrintDate(globalDate ?? todayKST())}
-        >
-          🖨 일정표 출력 (지침 포함)
-        </button>
-      </div>
       <div className="schedule-cards-grid">
         {SECTION_META.map((meta) => {
           const date = dates[meta.key];
@@ -1426,28 +1117,6 @@ export default function TodayScheduleCard({
             />
           );
         })()}
-
-      {printDate && (
-        <TimetablePrintModal
-          date={printDate}
-          sched={cache[printDate]}
-          onShift={(d) => setPrintDate((cur) => (cur ? shiftDate(cur, d) : cur))}
-          onToday={() => setPrintDate(todayKST())}
-          onEditGuide={(key, label) => setGuideEditing({ date: printDate, key, label })}
-          onClose={() => setPrintDate(null)}
-        />
-      )}
-
-      {guideEditing && (
-        <GuideEditModal
-          key={`${guideEditing.date}|${guideEditing.key}`}
-          date={guideEditing.date}
-          title={guideEditing.label}
-          initial={cache[guideEditing.date]?.guides?.[guideEditing.key]?.memo ?? ""}
-          onClose={() => setGuideEditing(null)}
-          onSave={(memo) => saveGuide(guideEditing.date, guideEditing.key, guideEditing.label, memo)}
-        />
-      )}
 
       {viewingClinicTask && (
         <ClinicTaskDetailModal item={viewingClinicTask} onClose={() => setViewingClinicTask(null)} />
