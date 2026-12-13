@@ -9,6 +9,17 @@ import type { BriefingPeriodSection } from "@/lib/briefingFormat";
 
 const PERIOD_OPTIONS = ["1교시", "2교시", "3교시"];
 
+// 반 이름으로 학교급을 가린다(반에 학년 필드가 없음) — "고2"·"고등" → 고등, "중1"·"예비중1"·"중등" → 중등,
+// "초6"·"초등" → 초등. 어디에도 안 맞으면 null(학교급 필터를 걸면 숨겨지고, 전체일 때만 보임).
+const SCHOOL_LEVELS = ["초등", "중등", "고등"] as const;
+type SchoolLevel = (typeof SCHOOL_LEVELS)[number];
+function schoolLevelOf(name: string): SchoolLevel | null {
+  if (/고\s*\d|고등/.test(name)) return "고등";
+  if (/중\s*\d|중등/.test(name)) return "중등";
+  if (/초\s*\d|초등/.test(name)) return "초등";
+  return null;
+}
+
 // 반 선택 목록 앞머리 — 그 날짜에 기록이 있으면 ✅(교시가 나뉘었으면 "1·2교시"까지), 없으면 비움.
 function recordStatusLabel(periods?: string[]): string {
   if (!periods || periods.length === 0) return "";
@@ -118,6 +129,27 @@ function ClassRecordForm({
   const [scoresSaved, setScoresSaved] = useState(false);
   const [reviewItems, setReviewItems] = useState<AbsenceReviewItem[] | null>(null);
   const [includeExamClasses, setIncludeExamClasses] = useState(false);
+  // 반 목록 학교급 필터 — 아무것도 안 고르면 전체.
+  const [levelFilter, setLevelFilter] = useState<SchoolLevel[]>([]);
+  // 반을 모를 때 학생 이름으로 찾아 그 학생의 반을 바로 고른다.
+  const [studentQuery, setStudentQuery] = useState("");
+  const [studentHits, setStudentHits] = useState<{ id: string; name: string; classIds: string[] }[]>([]);
+  useEffect(() => {
+    const q = studentQuery.trim();
+    if (!q) {
+      setStudentHits([]);
+      return;
+    }
+    const handle = setTimeout(() => {
+      fetch(`/api/students?q=${encodeURIComponent(q)}`)
+        .then((r) => r.json())
+        .then((list: { id: string; name: string; classIds?: string[] }[]) =>
+          setStudentHits((Array.isArray(list) ? list : []).slice(0, 8).map((st) => ({ ...st, classIds: st.classIds ?? [] })))
+        )
+        .catch(() => setStudentHits([]));
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [studentQuery]);
 
   // 결석 체크 후 그 날짜(당일 포함)의 결석 검토 팝업을 바로 띄운다 — 담당교사가
   // 이미 지정된 건은 서버가 걸러서 내려주므로, 항목이 남아있으면 실제로
@@ -151,13 +183,27 @@ function ClassRecordForm({
     fetch("/api/classes")
       .then((r) => r.json())
       .then((list: ClassOption[]) => {
-        setClasses(list);
+        // 반 선택 목록(과 브리핑 미리보기의 반 목록)을 일반 반 먼저, [시험대비] 반은 그 아래로
+        // 모아 각각 반 이름 가나다·숫자순으로.
+        const isExam = (c: ClassOption) => (c.type === "시험대비" ? 1 : 0);
+        setClasses(
+          [...list].sort(
+            (a, b) =>
+              isExam(a) - isExam(b) ||
+              stripClassSuffix(a.name).localeCompare(stripClassSuffix(b.name), "ko", { numeric: true })
+          )
+        );
       });
   }, []);
 
   // 시험대비반은 기본적으로 목록에서 숨기되(체크박스로 펼쳐볼 수 있음), 이미
   // 골라둔 반이 시험대비반이면 체크를 나중에 꺼도 선택값이 안 사라지게 한다.
-  const visibleClasses = classes.filter((c) => includeExamClasses || c.type !== "시험대비" || c.id === classId);
+  const visibleClasses = classes.filter(
+    (c) =>
+      c.id === classId ||
+      ((includeExamClasses || c.type !== "시험대비") &&
+        (levelFilter.length === 0 || levelFilter.includes(schoolLevelOf(c.name) as SchoolLevel)))
+  );
 
   useEffect(() => {
     if (!classId) return;
@@ -522,65 +568,109 @@ function ClassRecordForm({
 
         <div className="class-record-layout">
           <div>
-            <div className="field-row">
-              <div>
-                <label htmlFor="date">날짜</label>
-                <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-              </div>
-              <div>
-                <label htmlFor="class">반</label>
-                <select
-                  id="class"
-                  value={classId}
-                  onChange={(e) => {
-                    setClassId(e.target.value);
-                    if (e.target.value) setManualClassName("");
-                  }}
-                >
-                  <option value="">반 선택</option>
-                  {visibleClasses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {`${recordStatusLabel(recordStatus[c.id])}${c.type === "시험대비" ? `[시험대비] ${stripClassSuffix(c.name)}` : stripClassSuffix(c.name)}`}
-                    </option>
-                  ))}
-                </select>
-                {classId && (
-                  <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>
-                    {recordStatus[classId]?.length
-                      ? `✅ ${date} 기록 있음 (${recordStatus[classId].map((p) => p || "교시 구분 없음").join(", ")})`
-                      : `⬜ ${date} 기록 없음`}
-                  </p>
+            <label htmlFor="date">날짜</label>
+            <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+
+            {/* 마우스 동선 최소화: 학교급 필터 → 반 버튼 → 교시 버튼을 붙여 두고, 드롭다운 대신 한 번 클릭으로 고른다. */}
+            <label>반</label>
+            <input
+              type="search"
+              value={studentQuery}
+              onChange={(e) => setStudentQuery(e.target.value)}
+              placeholder="반을 모르면 학생 이름으로 검색 (예: 김정아)"
+              style={{ marginBottom: 6 }}
+            />
+            {studentQuery.trim() && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                {studentHits.flatMap((st) =>
+                  st.classIds
+                    .map((cid) => classes.find((c) => c.id === cid))
+                    .filter((c): c is ClassOption => !!c)
+                    .map((c) => (
+                      <button
+                        key={`${st.id}-${c.id}`}
+                        type="button"
+                        className="secondary"
+                        style={{ padding: "4px 10px", fontSize: 13 }}
+                        onClick={() => {
+                          setClassId(c.id);
+                          setManualClassName("");
+                          setStudentQuery("");
+                        }}
+                      >
+                        {st.name} → {recordStatusLabel(recordStatus[c.id])}
+                        {stripClassSuffix(c.name)}
+                      </button>
+                    ))
                 )}
-                <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 400, marginTop: 4 }}>
+                {studentHits.every((st) => !st.classIds.some((cid) => classes.some((c) => c.id === cid))) && (
+                  <span className="muted" style={{ fontSize: 13 }}>반이 배정된 학생을 찾지 못했습니다.</span>
+                )}
+              </div>
+            )}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              {SCHOOL_LEVELS.map((lv) => (
+                <label key={lv} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 400, margin: 0 }}>
                   <input
                     type="checkbox"
-                    checked={includeExamClasses}
-                    onChange={(e) => setIncludeExamClasses(e.target.checked)}
+                    checked={levelFilter.includes(lv)}
+                    onChange={(e) =>
+                      setLevelFilter((cur) => (e.target.checked ? [...cur, lv] : cur.filter((x) => x !== lv)))
+                    }
                   />
-                  시험대비반 포함
+                  {lv} ({classes.filter((c) => (includeExamClasses || c.type !== "시험대비") && schoolLevelOf(c.name) === lv).length})
                 </label>
-              </div>
+              ))}
+              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 400, margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={includeExamClasses}
+                  onChange={(e) => setIncludeExamClasses(e.target.checked)}
+                />
+                시험대비반 포함
+              </label>
             </div>
-
-            <label htmlFor="manualClass">반이름 직접입력 (목록에 없는 반일 때)</label>
-            <input
-              id="manualClass"
-              type="text"
-              value={manualClassName}
-              onChange={(e) => {
-                setManualClassName(e.target.value);
-                if (e.target.value) setClassId("");
-              }}
-              placeholder="예: 고3 E반"
-            />
+            <div
+              id="class"
+              role="radiogroup"
+              style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, maxHeight: 200, overflowY: "auto" }}
+            >
+              {visibleClasses.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={c.id === classId}
+                  className={c.id === classId ? undefined : "secondary"}
+                  style={{ padding: "4px 10px", fontSize: 13 }}
+                  onClick={() => {
+                    setClassId(c.id);
+                    setManualClassName("");
+                  }}
+                >
+                  {`${recordStatusLabel(recordStatus[c.id])}${c.type === "시험대비" ? `[시험대비] ${stripClassSuffix(c.name)}` : stripClassSuffix(c.name)}`}
+                </button>
+              ))}
+              {visibleClasses.length === 0 && <span className="muted" style={{ fontSize: 13 }}>해당하는 반이 없습니다.</span>}
+            </div>
+            {classId && (
+              <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>
+                {recordStatus[classId]?.length
+                  ? `✅ ${date} 기록 있음 (${recordStatus[classId].map((p) => p || "교시 구분 없음").join(", ")})`
+                  : `⬜ ${date} 기록 없음`}
+              </p>
+            )}
 
             <label htmlFor="period">교시 (같은 반을 같은 날 여러 선생님이 교시로 나눠 들어갈 때만 선택)</label>
-            <select id="period" value={period} onChange={(e) => setPeriod(e.target.value)}>
-              <option value="">교시 구분 없음</option>
-              <option value="1교시">1교시</option>
-              <option value="2교시">2교시</option>
-              <option value="3교시">3교시</option>
-            </select>
+            <div id="period" role="radiogroup" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4 }}>
+              {["", ...PERIOD_OPTIONS].map((p) => (
+                <label key={p || "none"} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 400, margin: 0 }}>
+                  <input type="radio" name="period" value={p} checked={period === p} onChange={() => setPeriod(p)} />
+                  {p || "교시 구분 없음"}
+                  {(p ? periodRecords.some((r) => r.period === p) : recordStatus[classId]?.includes("")) && " ✅"}
+                </label>
+              ))}
+            </div>
             {(period || periodRecords.length > 0) && (() => {
               const recorded = new Set(periodRecords.map((r) => r.period));
               const others = periodRecords.filter((r) => r.period !== period).map((r) => r.period);
@@ -594,6 +684,18 @@ function ClassRecordForm({
                 </p>
               );
             })()}
+
+            <label htmlFor="manualClass">반이름 직접입력 (목록에 없는 반일 때)</label>
+            <input
+              id="manualClass"
+              type="text"
+              value={manualClassName}
+              onChange={(e) => {
+                setManualClassName(e.target.value);
+                if (e.target.value) setClassId("");
+              }}
+              placeholder="예: 고3 E반"
+            />
 
             <fieldset disabled={isLocked} style={{ border: 0, padding: 0, margin: 0 }}>
             <label>수업과목</label>
