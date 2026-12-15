@@ -53,6 +53,27 @@ function LoginForm() {
         <h1>{process.env.NEXT_PUBLIC_BRANCH_NAME ?? "이그잼영어학원"}</h1>
         <p className="muted">직원 로그인</p>
 
+        {ssoEnabled && (
+          <>
+            {/* 페이지 이동(라우터 아님): 서버가 IdP로 리다이렉트한다 */}
+            <button
+              type="button"
+              style={{ width: "100%", minHeight: 52, marginTop: 16, fontSize: 17, fontWeight: 700, background: "var(--primary)", color: "#fff", border: "none" }}
+              onClick={() => {
+                window.location.href = `/api/sso/start?next=${encodeURIComponent(params.get("next") ?? "/director")}`;
+              }}
+            >
+              학원 통합 로그인
+            </button>
+            <p className="muted" style={{ textAlign: "center", fontSize: 13, margin: "6px 0 0" }}>통합 로그인 아이디·비밀번호로 한 번에</p>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "20px 0 4px", color: "var(--muted)", fontSize: 13 }}>
+              <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+              또는 이름·PIN으로 로그인
+              <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+            </div>
+          </>
+        )}
+
         <label htmlFor="name">이름</label>
         <input
           id="name"
@@ -83,25 +104,10 @@ function LoginForm() {
         )}
 
         <div style={{ marginTop: 20 }}>
-          <button type="submit" disabled={loading || !name.trim()} style={{ width: "100%" }}>
+          <button type="submit" className={ssoEnabled ? "secondary" : undefined} disabled={loading || !name.trim()} style={{ width: "100%" }}>
             {loading ? "확인 중..." : "로그인"}
           </button>
         </div>
-        {ssoEnabled && (
-          <div style={{ marginTop: 12 }}>
-            {/* 페이지 이동(라우터 아님): 서버가 IdP로 리다이렉트한다 */}
-            <button
-              type="button"
-              className="secondary"
-              style={{ width: "100%" }}
-              onClick={() => {
-                window.location.href = `/api/sso/start?next=${encodeURIComponent(params.get("next") ?? "/director")}`;
-              }}
-            >
-              학원 통합 로그인
-            </button>
-          </div>
-        )}
       </form>
     </div>
   );
