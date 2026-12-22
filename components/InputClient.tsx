@@ -42,6 +42,7 @@ import MakeupStatusCard from "./MakeupStatusCard";
 import AbsenceReviewModal, { AbsenceReviewItem } from "./AbsenceReviewModal";
 import { todayKST as todayStr } from "@/lib/date";
 import { stripClassSuffix, achievementScoreToRaw } from "@/lib/format";
+import type { MemoryImportRow, MemoryStudent } from "@/lib/memoryScores";
 
 type ClassOption = { id: string; name: string; type?: string };
 type RosterStudent = { id: string; name: string };
@@ -129,6 +130,16 @@ function ClassRecordForm({
   const [scoresSaved, setScoresSaved] = useState(false);
   const [reviewItems, setReviewItems] = useState<AbsenceReviewItem[] | null>(null);
   const [includeExamClasses, setIncludeExamClasses] = useState(false);
+  const [memoryRows, setMemoryRows] = useState<MemoryImportRow[] | null>(null);
+  const [memoryStudents, setMemoryStudents] = useState<MemoryStudent[]>([]);
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryMsg, setMemoryMsg] = useState<string | null>(null);
+  const [memoryPick, setMemoryPick] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setMemoryRows(null);
+    setMemoryMsg(null);
+    setMemoryPick({});
+  }, [classId, date]);
   // 반 목록 학교급 필터 — 아무것도 안 고르면 전체.
   const [levelFilter, setLevelFilter] = useState<SchoolLevel[]>([]);
   // 반을 모를 때 학생 이름으로 찾아 그 학생의 반을 바로 고른다.
@@ -400,6 +411,73 @@ function ClassRecordForm({
       for (const [sid, v] of Object.entries(cur)) next[sid] = { ...v, scores: v.scores.filter((s) => s.type !== name) };
       return next;
     });
+  }
+
+  // 메모리(단어 앱) 단어시험 점수 가져오기 — 연결된 학생만 채운다. 연결은 선생님이 확인해야 저장된다.
+  async function loadMemoryScores() {
+    setMemoryLoading(true);
+    setMemoryMsg(null);
+    try {
+      const students = fullRoster.map((s) => ({ id: s.id, name: s.name }));
+      const res = await fetch(`/api/memory-scores?date=${encodeURIComponent(date)}&students=${encodeURIComponent(JSON.stringify(students))}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "메모리에서 점수를 가져오지 못했습니다.");
+      if (!data.enabled) throw new Error("메모리 연동이 설정되지 않았습니다.");
+      const rows = data.rows as MemoryImportRow[];
+      setMemoryRows(rows);
+      setMemoryStudents(data.memoryStudents as MemoryStudent[]);
+      applyMemoryScores(rows);
+      const filled = rows.filter((r) => r.main || r.retake).length;
+      const unlinked = rows.filter((r) => !r.memoryStudentId).length;
+      setMemoryMsg(`${filled}명 점수를 채웠습니다.${unlinked ? ` 연결이 안 된 학생 ${unlinked}명은 아래에서 확인해 주세요.` : ""}`);
+    } catch (e) {
+      setMemoryMsg((e as Error).message);
+    } finally {
+      setMemoryLoading(false);
+    }
+  }
+
+  function applyMemoryScores(rows: MemoryImportRow[]) {
+    const withScore = rows.filter((r) => r.main || r.retake);
+    if (withScore.length === 0) return;
+    if (withScore.some((r) => r.main)) addScoreType("단어테스트");
+    if (withScore.some((r) => r.retake)) addScoreType("단어재시험");
+    setPerStudent((cur) => {
+      const next = { ...cur };
+      for (const r of withScore) {
+        const student = next[r.studentId] ?? blankPerStudent();
+        let scores = student.scores;
+        const put = (type: string, raw: string) => {
+          scores = scores.some((s) => s.type === type) ? scores.map((s) => (s.type === type ? { type, raw } : s)) : [...scores, { type, raw }];
+        };
+        if (r.main) put("단어테스트", r.main.raw);
+        if (r.retake) put("단어재시험", r.retake.raw);
+        // 이미 저장된 기록이 잠겨 있으면 단어X(재시험) 표시는 건드리지 않는다.
+        const vocabFail = !isLocked && r.main ? !r.main.passed : student.vocabFail;
+        next[r.studentId] = { ...student, scores, vocabFail };
+      }
+      return next;
+    });
+  }
+
+  async function linkMemoryStudent(studentId: string, memoryStudentId: string) {
+    const res = await fetch("/api/memory-scores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, memoryStudentId }),
+    });
+    if (!res.ok) {
+      setMemoryMsg((await res.json().catch(() => ({}))).error ?? "연결을 저장하지 못했습니다.");
+      return false;
+    }
+    return true;
+  }
+
+  async function confirmMemoryLinks(pairs: { studentId: string; memoryStudentId: string }[]) {
+    setMemoryLoading(true);
+    for (const p of pairs) if (!(await linkMemoryStudent(p.studentId, p.memoryStudentId))) break;
+    setMemoryLoading(false);
+    await loadMemoryScores();
   }
 
   function getScore(studentId: string, type: string): ScoreEntry {
@@ -810,6 +888,67 @@ function ClassRecordForm({
             <p className="muted" style={{ fontSize: 11, marginTop: -4, marginBottom: 8 }}>
               형식: 맞은개수/전체개수 (예: 0/0) · 시험을 안 봤으면 "미응시"라고 입력하세요.
             </p>
+
+            {fullRoster.length > 0 && (
+              <div style={{ margin: "0 0 10px" }}>
+                <button type="button" className="secondary" disabled={memoryLoading} onClick={loadMemoryScores}>
+                  {memoryLoading ? "메모리 확인 중..." : "메모리에서 단어 점수 가져오기"}
+                </button>
+                {memoryMsg && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>{memoryMsg}</span>}
+                {memoryRows && memoryRows.some((r) => !r.memoryStudentId) && (() => {
+                  const unlinked = memoryRows.filter((r) => !r.memoryStudentId);
+                  const nameOf = (id: string) => fullRoster.find((s) => s.id === id)?.name ?? id;
+                  const sure = unlinked.filter((r) => r.candidates.length === 1);
+                  return (
+                    <div style={{ marginTop: 8, padding: 10, border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", fontSize: 13 }}>
+                      <p className="muted" style={{ margin: "0 0 6px", fontSize: 12 }}>
+                        메모리 학생 연결 확인 — 한 번 연결하면 다음부터는 자동으로 점수가 채워집니다.
+                      </p>
+                      {sure.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={memoryLoading}
+                          style={{ marginBottom: 8 }}
+                          onClick={() => confirmMemoryLinks(sure.map((r) => ({ studentId: r.studentId, memoryStudentId: r.candidates[0].id })))}
+                        >
+                          이름이 같은 {sure.length}명 모두 연결
+                        </button>
+                      )}
+                      {unlinked.map((r) => {
+                        const options = r.candidates.length > 0 ? r.candidates : memoryStudents;
+                        const picked = memoryPick[r.studentId] ?? (r.candidates.length === 1 ? r.candidates[0].id : "");
+                        return (
+                          <div key={r.studentId} style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
+                            <span style={{ minWidth: 70 }}>{nameOf(r.studentId)}</span>
+                            <select
+                              value={picked}
+                              onChange={(e) => setMemoryPick((cur) => ({ ...cur, [r.studentId]: e.target.value }))}
+                              style={{ fontSize: 12, padding: "2px 4px" }}
+                            >
+                              <option value="">{r.candidates.length === 0 ? "같은 이름 없음 — 직접 선택" : "선택"}</option>
+                              {options.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} ({m.className || "반 없음"})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={!picked || memoryLoading}
+                              style={{ fontSize: 12, padding: "2px 8px" }}
+                              onClick={() => confirmMemoryLinks([{ studentId: r.studentId, memoryStudentId: picked }])}
+                            >
+                              연결
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
             {loadingRoster && <p className="muted">명단 불러오는 중...</p>}
             {!loadingRoster && roster.length === 0 && extraStudents.length === 0 && (

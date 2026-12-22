@@ -410,6 +410,28 @@ async function staffSessionCutoffPayload(staffId: string, statusEntry?: StaffSta
   return merged;
 }
 
+// 메모리(단어 앱) 학생 연결 — students.source_payload.memory.studentId (새 컬럼 없음). postgres 운영에서만 저장한다.
+export async function getStudentMemoryLinks(studentIds: string[]): Promise<Record<string, string | null>> {
+  if (getDbProvider() !== "postgres") return Object.fromEntries(studentIds.map((id) => [id, null]));
+  const rows = await Promise.all(studentIds.map((id) => pgGetByNotionId("STUDENT", id)));
+  return Object.fromEntries(
+    studentIds.map((id, i) => {
+      const memory = ((rows[i]?.source_payload as Record<string, unknown> | null)?.memory ?? null) as { studentId?: unknown } | null;
+      return [id, typeof memory?.studentId === "string" ? memory.studentId : null];
+    })
+  );
+}
+
+export async function setStudentMemoryLink(studentId: string, memoryStudentId: string | null): Promise<boolean> {
+  if (getDbProvider() !== "postgres") return false;
+  const row = await pgGetByNotionId("STUDENT", studentId);
+  if (!row) return false;
+  const payload = ((row.source_payload as Record<string, unknown> | null) ?? {}) as Record<string, unknown>;
+  const memory = memoryStudentId ? { studentId: memoryStudentId, linkedAt: new Date().toISOString() } : undefined;
+  await pgPatchByNotionId("STUDENT", studentId, { source_payload: { ...payload, memory } });
+  return true;
+}
+
 // 통합 로그인(academy-sso) — IdP 사용자 id(sub)를 staff.source_payload.auth.ssoSubject에 기록한다(새 컬럼 없음).
 // back-channel logout 토큰에는 IdP sub만 오므로, 이 기록으로 어느 직원의 세션을 끊을지 찾는다.
 export async function recordStaffSsoSubject(staffId: string, subject: string): Promise<void> {
