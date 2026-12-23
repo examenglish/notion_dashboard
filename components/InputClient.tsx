@@ -1690,9 +1690,13 @@ type TabKey = "schedule" | "students" | "ops" | "records";
 export default function InputClient({
   role,
   embedded = false,
+  section,
 }: {
   role: string | null;
   staffId?: string | null;
+  // 콘솔(/director/input?tab=...)에서는 메뉴 하나가 화면 하나다 — 탭 바 없이 그 묶음만 보여 준다.
+  // 다른 묶음은 사이드바 메뉴로 간다. 없으면 옛 /input처럼 탭 바를 보여 준다.
+  section?: TabKey;
   // /director/input처럼 이미 사이드바+본문 패딩이 있는 레이아웃 안에서 쓸
   // 때는 true로 넘긴다 — 기본값(false)은 옛 독립형 /input 라우트(TopBar만
   // 있고 좌측 사이드바가 없음) 그대로, .page의 max-width:1080px+margin:0
@@ -1730,9 +1734,10 @@ export default function InputClient({
   // 특정 탭에 바로 딥링크할 수 있게 초기값만 URL에서 읽는다 — 이후 탭 전환은
   // 기존처럼 로컬 상태로만 처리(URL은 굳이 갱신하지 않음).
   const searchParams = useSearchParams();
-  const initialTab = (searchParams.get("tab") as TabKey | null) ?? "schedule";
+  const initialTab = section ?? (searchParams.get("tab") as TabKey | null) ?? "schedule";
   const [tab, setTab] = useState<TabKey>(initialTab);
-  const activeTab = tabs.some((t) => t.key === tab) ? tab : tabs[0].key;
+  const wanted = section ?? tab;
+  const activeTab = tabs.some((t) => t.key === wanted) ? wanted : tabs[0].key;
 
   // 미입력 반 찾기에서 항목을 고르면 그 반/날짜로 기록폼을 다시 채워 넣는다
   // — key를 바꿔 ClassRecordForm을 새로 마운트시키는 방식으로, 폼 내부 상태를
@@ -1741,6 +1746,7 @@ export default function InputClient({
 
   return (
     <div className={embedded ? "space-y-4" : "page"}>
+      {!section && (
       <div className="input-tabbar">
         {tabs.map((t) => (
           <button
@@ -1753,6 +1759,7 @@ export default function InputClient({
           </button>
         ))}
       </div>
+      )}
 
       {activeTab === "schedule" && (
         <>
