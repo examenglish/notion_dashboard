@@ -259,3 +259,21 @@
 }
 .director-landing button.home-task { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; cursor: pointer; border-radius: 0; }
 .home-notice { margin: 0; padding: 8px 12px; border-radius: 10px; background: #e7f5eb; color: #185a3d; font-size: 13px; }
+
+/* 콘솔 첫 화면(/director): 홈 블록 색을 콘솔 토큰에 맞춘다 */
+.home-console {
+  --landing-ink: var(--text);
+  --landing-muted: var(--muted);
+  --landing-amber: var(--primary);
+  --landing-line: var(--border);
+  --landing-surface: var(--card);
+}
+.home-console .home-today { width: 100%; margin-top: 0; }
+.home-console .home-count { border: 1px solid var(--border); }
+.home-console .home-count:hover { background: var(--primary-tint); }
+.home-count.is-zero { opacity: 0.45; }
+.home-count.is-zero:hover { opacity: 0.8; }
+.home-overview { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.home-overview > summary { cursor: pointer; padding: 12px 16px; font-size: 15px; font-weight: 700; color: var(--text); list-style-position: inside; }
+.home-overview[open] > summary { border-bottom: 1px solid var(--border); }
+.home-overview-body { padding: 14px 16px; }

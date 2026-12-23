@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getTodaySchedule, listMyTasks, listReviewInbox, getMakeupScheduleStatus, listStaff, type TaskRecord } from "@/lib/notion";
+import { getTodaySchedule, listMyTasks, listReviewInbox, getMakeupScheduleStatus, listStaff, findClassRecordGaps, type TaskRecord } from "@/lib/notion";
 import { listCheckQueues } from "@/lib/directorViews";
 import HomeRecentWork from "./HomeRecentWork";
 import HomeTaskList from "./HomeTaskList";
@@ -8,7 +8,8 @@ import HomeTaskList from "./HomeTaskList";
 //  원장: 학원 전체에서 오늘 볼 것 + 확인이 필요한 것
 //  행정: 오늘 처리할 것 + 빠진 것(미확정 보강·재시, 오늘 문의)
 //  조교·강사: 내 업무(급한 것·시간 임박 순), 없으면 오늘 확인 가능한 보강·재시
-type Props = { role: string; staffId: string; staffName: string; today: string };
+// compact: 콘솔 첫 화면용 — 최근 작업·바로가기(사이드바에 있음)는 빼고 "처리할 것"만 보인다.
+type Props = { role: string; staffId: string; staffName: string; today: string; compact?: boolean };
 
 type Count = { label: string; value: number; href: string };
 
@@ -24,30 +25,33 @@ function taskBadge(t: TaskRecord, today: string): { text: string; tone: string }
   return { text: t.date ? `${t.date.slice(5).replace("-", "/")}${t.time ? ` ${t.time}` : ""}` : "기한 없음", tone: "text-muted-foreground" };
 }
 
-export default async function HomeToday({ role, staffId, staffName, today }: Props) {
+export default async function HomeToday({ role, staffId, staffName, today, compact = false }: Props) {
   const isWorker = role === "조교" || role === "강사";
-  const [schedule, myTasks, review, makeups, checks, staff] = await Promise.all([
+  const [schedule, myTasks, review, makeups, checks, staff, recordGaps] = await Promise.all([
     getTodaySchedule(today, staffId || undefined).catch(() => null),
     isWorker && staffId ? listMyTasks(staffId).catch(() => null) : Promise.resolve(null),
     role === "원장" || role === "행정" ? listReviewInbox().catch(() => null) : Promise.resolve(null),
     role === "원장" || role === "행정" ? getMakeupScheduleStatus({}).catch(() => null) : Promise.resolve(null),
     listCheckQueues(today).catch(() => null),
     isWorker ? listStaff().catch(() => null) : Promise.resolve(null),
+    role !== "행정" ? findClassRecordGaps(today, today).catch(() => null) : Promise.resolve(null),
   ]);
   const weekday = "일월화수목금토"[new Date(`${today}T00:00:00Z`).getUTCDay()];
   const shift = staff?.find((s) => s.id === staffId)?.workHours?.[weekday];
 
   const todayMakeups = (schedule?.makeupClasses ?? []).filter((m) => !m.done);
   const todayRetests = (schedule?.retests ?? []).filter((m) => !m.done);
-  const counts: Count[] = [
+  const counts: Count[] = [];
+  if (recordGaps) counts.push({ label: "수업기록 미입력 반", value: recordGaps.length, href: "/director/input?tab=records" });
+  counts.push(
     { label: "오늘 보강", value: todayMakeups.length, href: "/director/makeups?type=보강&view=today" },
     { label: "오늘 재시험", value: todayRetests.length, href: "/director/makeups?type=재시&view=today" },
-  ];
+  );
   if (role === "원장" || role === "행정") {
-    counts.push({ label: "미확정 보강·재시", value: (makeups ?? []).filter((m) => !m.confirmed).length, href: "/director/dashboard" });
+    counts.push({ label: "미확정 보강·재시", value: (makeups ?? []).filter((m) => !m.confirmed).length, href: "/director#today-overview" });
     counts.push({ label: role === "원장" ? "원장 확인 대기" : "검토 대기 업무", value: (review ?? []).length, href: "/director/tasks" });
   }
-  if (role === "행정") counts.push({ label: "오늘 문의·행정", value: (schedule?.inquiries ?? []).length, href: "/director/dashboard" });
+  if (role === "행정") counts.push({ label: "오늘 문의·행정", value: (schedule?.inquiries ?? []).length, href: "/director#today-overview" });
   if (checks && role !== "행정") {
     counts.push({ label: "재시험 필요", value: checks.retest.length, href: "/director/checks?tab=retest" });
     counts.push({ label: "숙제 미완료", value: checks.homework.length, href: "/director/checks?tab=homework" });
@@ -100,14 +104,12 @@ export default async function HomeToday({ role, staffId, staffName, today }: Pro
 
       <div className="home-today-block">
         <div className="home-today-head">
-          <h2>{isWorker ? "오늘 확인할 것" : role === "행정" ? "오늘 행정" : "오늘 학원"}</h2>
-          <Link href="/director/dashboard" className="home-today-meta">
-            오늘 대시보드 →
-          </Link>
+          <h2>{compact ? "지금 처리할 것" : isWorker ? "오늘 확인할 것" : role === "행정" ? "오늘 행정" : "오늘 학원"}</h2>
+          {compact && <span className="home-today-meta">0건은 흐리게 표시됩니다</span>}
         </div>
         <div className="home-counts">
           {counts.map((c) => (
-            <Link key={c.label} href={c.href} className="home-count">
+            <Link key={c.label} href={c.href} className={`home-count${c.value === 0 ? " is-zero" : ""}`}>
               <span className="home-count-value">{c.value}</span>
               <span className="home-count-label">{c.label}</span>
             </Link>
@@ -126,13 +128,16 @@ export default async function HomeToday({ role, staffId, staffName, today }: Pro
         )}
       </div>
 
+      {!compact && (
       <div className="home-today-block">
         <div className="home-today-head">
           <h2>최근 작업</h2>
         </div>
         <HomeRecentWork />
       </div>
+      )}
 
+      {!compact && (
       <nav className="home-shortcuts" aria-label="바로가기">
         {(isWorker
           ? [
@@ -159,6 +164,7 @@ export default async function HomeToday({ role, staffId, staffName, today }: Pro
           전체 보기
         </Link>
       </nav>
+      )}
     </section>
   );
 }

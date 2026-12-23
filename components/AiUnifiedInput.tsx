@@ -64,6 +64,7 @@ export default function AiUnifiedInput({
   onSaved,
   fullScreen = false,
   figma = false,
+  compact = false,
 }: {
   role: string;
   onSaved?: () => void;
@@ -71,6 +72,8 @@ export default function AiUnifiedInput({
   // (app/director/page.tsx). false: 다른 화면에 카드 형태로 얹는 경우용.
   fullScreen?: boolean;
   figma?: boolean;
+  // true: 콘솔 첫 화면 맨 위의 한 줄 입력창 — 제목·안내·대시보드 링크 없이 입력칸만.
+  compact?: boolean;
 }) {
   const router = useRouter();
   const [text, setText] = useState("");
@@ -364,21 +367,27 @@ export default function AiUnifiedInput({
   }
 
   return (
-    <div className={fullScreen ? "ai-hero ai-hero-full" : "ai-hero"}>
-      <Link href="/director/dashboard" className="ai-hero-dashboard-link">
-        대시보드로 가기 →
-      </Link>
+    <div className={fullScreen ? "ai-hero ai-hero-full" : compact ? "ai-hero ai-hero-compact" : "ai-hero"}>
+      {!compact && (
+        <Link href="/director" className="ai-hero-dashboard-link">
+          첫 화면으로 →
+        </Link>
+      )}
       <div className="ai-hero-inner">
         {fullScreen && (
           <Link href="/director" className="ai-hero-logo">
             <Image src="/logo.png" alt="" width={843} height={157} priority className="ai-hero-logo-img" />
           </Link>
         )}
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
-          <h1 className="ai-hero-title">✨ 이그잼 AI</h1>
-          <ManualHelpLink path="/director" />
-        </div>
-        <p className="ai-hero-sub">{placeholder}</p>
+        {!compact && (
+          <>
+            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10 }}>
+              <h1 className="ai-hero-title">✨ 이그잼 AI</h1>
+              <ManualHelpLink path="/director" />
+            </div>
+            <p className="ai-hero-sub">{placeholder}</p>
+          </>
+        )}
 
         <div className="ai-hero-form-wrap">
           <form onSubmit={handleSubmit} className="ai-hero-form">

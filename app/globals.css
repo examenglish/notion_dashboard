@@ -1640,3 +1640,13 @@ html {
     width: 100%;
   }
 }
+
+/* 콘솔 첫 화면 맨 위 한 줄 입력창 (AiUnifiedInput compact) */
+.ai-hero.ai-hero-compact {
+  min-height: 0;
+  padding: 14px 16px;
+  margin-bottom: 0;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.ai-hero-compact .ai-hero-inner { max-width: none; }
