@@ -35,6 +35,7 @@ export const DIRECTOR_NAV: DirectorNavGroup[] = [
     links: [
       { href: "/director/input?tab=records", label: "수업 · 코칭 기록", desc: "반 진도, 과제, 단어시험, 코칭 기록 입력" },
       { href: "/director/input?tab=schedule", label: "일정 등록", desc: "보강·재시·상담 등 일정을 폼으로 등록" },
+      { href: "/director/briefings", label: "오늘 브리핑 보내기", desc: "교시별 기록여부 확인, 학생별 하루 통합 브리핑 복사, 미입력 Slack 안내", roles: ["원장", "행정"] },
     ],
   },
   {
@@ -87,7 +88,7 @@ const ASSISTANT_NAV: DirectorNavGroup[] = [
 ];
 
 const ADMIN_NAV: DirectorNavGroup[] = [
-  { key: "today", label: "오늘", desc: "내 업무·업무풀·검토 대기", links: [link("/director/tasks")] },
+  { key: "today", label: "오늘", desc: "내 업무·업무풀·검토 대기, 브리핑 보내기", links: [link("/director/tasks"), link("/director/briefings")] },
   {
     key: "makeups",
     label: "보강 · 일정",

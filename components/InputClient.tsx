@@ -83,16 +83,18 @@ function ClassRecordForm({
   canEditExisting,
   initialClassId,
   initialDate,
+  initialPeriod,
 }: {
   canEditExisting: boolean;
   initialClassId?: string;
   initialDate?: string;
+  initialPeriod?: string;
 }) {
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [classId, setClassId] = useState(initialClassId ?? "");
   const [manualClassName, setManualClassName] = useState("");
   const [date, setDate] = useState(initialDate ?? todayStr());
-  const [period, setPeriod] = useState("");
+  const [period, setPeriod] = useState(initialPeriod ?? "");
   // 같은 반·같은 날 교시별로 이미 저장된 기록 — 기록여부 표시와 통합 브리핑용.
   const [periodRecords, setPeriodRecords] = useState<BriefingPeriodSection[]>([]);
   // 선택한 날짜의 반별 기록여부(classId → 저장된 교시, 교시 구분 없음은 "") — 반 목록에 바로 표시.
@@ -1729,7 +1731,9 @@ export default function InputClient({
   role,
   embedded = false,
   section,
+  prefill,
 }: {
+  prefill?: { classId: string; date: string; period: string };
   role: string | null;
   staffId?: string | null;
   // 콘솔(/director/input?tab=...)에서는 메뉴 하나가 화면 하나다 — 탭 바 없이 그 묶음만 보여 준다.
@@ -1780,7 +1784,9 @@ export default function InputClient({
   // 미입력 반 찾기에서 항목을 고르면 그 반/날짜로 기록폼을 다시 채워 넣는다
   // — key를 바꿔 ClassRecordForm을 새로 마운트시키는 방식으로, 폼 내부 상태를
   // 밖에서 직접 건드리지 않고도 초기값만 갈아끼운다.
-  const [recordPrefill, setRecordPrefill] = useState<{ classId: string; date: string; key: number } | null>(null);
+  const [recordPrefill, setRecordPrefill] = useState<{ classId: string; date: string; period?: string; key: number } | null>(
+    prefill ? { ...prefill, key: 1 } : null
+  );
 
   return (
     <div className={embedded ? "space-y-4" : "page"}>
@@ -1852,6 +1858,7 @@ export default function InputClient({
               canEditExisting={isAdminLike}
               initialClassId={recordPrefill?.classId}
               initialDate={recordPrefill?.date}
+              initialPeriod={recordPrefill?.period}
             />
           )}
           {(isAssistant || isAdminLike) && <AttendanceCheckForm />}

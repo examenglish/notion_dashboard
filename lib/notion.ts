@@ -3,6 +3,7 @@ import { Client } from "@notionhq/client";
 import { unstable_cache, revalidateTag } from "next/cache";
 import { todayKST, daysUntilKST, nowTimeKST } from "./date";
 import { formatBriefingText } from "./briefingFormat";
+import { buildClassBriefings, periodStatuses, type BriefingPeriodRecord, type BriefingStudentFlags, type PeriodStatus } from "./briefingMerge";
 import { uploadMaterialFileToStorage, createSignedMaterialFileUrl } from "./supabaseStorage";
 import {
   stripClassSuffix,
@@ -8595,4 +8596,79 @@ export async function listPublishedStepsByPath(path: string): Promise<ManualStep
     .map(mapManualStepPage)
     .filter((s) => publishedManualIds.has(s.manualId))
     .sort((a, b) => a.order - b.order);
+}
+
+// 행정용 "오늘 브리핑 보내기" + 미기록 교시 Slack 안내 — 그 날짜에 수업이 있는 반마다
+// 교시별 기록여부(반 관리의 요일별 교시 담당교사 기준)와 학생별 통합 브리핑을 만든다.
+export type DailyBriefingClass = {
+  classId: string;
+  className: string;
+  periods: PeriodStatus[];
+  complete: boolean;
+  briefings: { studentId: string; studentName: string; text: string }[];
+};
+
+export async function getDailyBriefingBundle(date: string): Promise<DailyBriefingClass[]> {
+  if (getDbProvider() !== "postgres") return [];
+  const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+  const weekday = KOREAN_WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  const [classes, progressRows, dailyRows, studentNames] = await Promise.all([
+    listClasses(),
+    pgQueryRaw("CLASS_PROGRESS", `record_date=eq.${date}`),
+    pgQueryRaw("DAILY_RECORD", `record_date=eq.${date}`),
+    pgStudentNameMap(),
+  ]);
+  const dailyByProgress = new Map<string, Record<string, unknown>[]>();
+  for (const d of dailyRows.filter(pgNotArchived)) {
+    for (const pid of (d.class_progress_notion_ids as string[] | null) ?? []) {
+      dailyByProgress.set(pid, [...(dailyByProgress.get(pid) ?? []), d]);
+    }
+  }
+  const recordsByClass = new Map<string, BriefingPeriodRecord[]>();
+  for (const r of progressRows.filter(pgNotArchived)) {
+    const daily = [...(dailyByProgress.get(r.id as string) ?? []), ...(r.notion_id ? dailyByProgress.get(r.notion_id as string) ?? [] : [])];
+    if (daily.length === 0) continue; // 진도만 먼저 들어간(학생 기록 없는) 행은 아직 미기록
+    const students: Record<string, BriefingStudentFlags> = {};
+    for (const dp of daily) {
+      const sid = (dp.student_notion_ids as string[] | null)?.[0];
+      if (!sid) continue;
+      students[sid] = {
+        absent: dp.attendance === "결석",
+        vocabFail: dp.vocab_result === "재시험",
+        homeworkIncomplete: !dp.homework_done,
+        individualNotice: (dp.note as string) ?? "",
+        scores: parseAchievementScores((dp.achievement as string) ?? "").map((s) => ({ type: s.type, raw: achievementScoreToRaw(s) })),
+      };
+    }
+    const rec: BriefingPeriodRecord = {
+      period: (r.period as string | null) ?? "",
+      subjects: (r.subjects as string[] | null) ?? [],
+      progress: (r.progress_content as string) ?? "",
+      homework: (r.homework_content as string) ?? "",
+      nextAssignment: (r.next_test as string) ?? "",
+      notice: (r.notice as string) ?? "",
+      students,
+    };
+    for (const cid of (r.class_notion_ids as string[] | null) ?? []) recordsByClass.set(cid, [...(recordsByClass.get(cid) ?? []), rec]);
+  }
+
+  const out: DailyBriefingClass[] = [];
+  for (const c of classes) {
+    const records = recordsByClass.get(c.id) ?? [];
+    const scheduled = c.type !== "시험대비" && c.days.includes(weekday);
+    if (!scheduled && records.length === 0) continue;
+    const periods = periodStatuses({
+      dayTeachers: c.dayTeachers?.[weekday],
+      classTeachers: c.teachers ?? [],
+      recordedPeriods: records.map((r) => r.period),
+    });
+    out.push({
+      classId: c.id,
+      className: c.name,
+      periods,
+      complete: periods.every((p) => p.recorded),
+      briefings: buildClassBriefings({ date, className: c.name, records, studentNames }),
+    });
+  }
+  return out.sort((a, b) => Number(a.complete) - Number(b.complete) || a.className.localeCompare(b.className, "ko"));
 }
