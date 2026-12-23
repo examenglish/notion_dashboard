@@ -59,7 +59,8 @@ export async function middleware(req: NextRequest) {
       return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
     }
     const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("next", pathname);
+    // Slack 안내 링크(?classId&date&period)처럼 쿼리까지 살려 로그인 뒤 같은 화면으로 돌아간다.
+    loginUrl.searchParams.set("next", pathname + req.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -101,5 +102,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/input/:path*", "/exam-prep/:path*", "/api/:path*", "/change-pin"],
+  matcher: ["/dashboard/:path*", "/input/:path*", "/director/input", "/director/briefings", "/exam-prep/:path*", "/api/:path*", "/change-pin"],
 };
