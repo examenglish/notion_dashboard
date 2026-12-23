@@ -37,3 +37,14 @@ describe("briefingMerge", () => {
     expect(periodStatuses({ classTeachers: ["김"], recordedPeriods: [] })).toEqual([{ period: "", teacher: "김", recorded: false }]);
   });
 });
+
+describe("briefingNotify 학교급", () => {
+  it("레벨·반 이름으로 초/중/고 판단", async () => {
+    const { schoolLevelOf } = await import("./briefingMerge");
+    expect(schoolLevelOf("초5A", "")).toBe("초등");
+    expect(schoolLevelOf("중2A", "")).toBe("중등");
+    expect(schoolLevelOf("고3 E반", "")).toBe("고등");
+    expect(schoolLevelOf("화목 특강", "고등")).toBe("고등");
+    expect(schoolLevelOf("화목 특강", "")).toBe(null);
+  });
+});

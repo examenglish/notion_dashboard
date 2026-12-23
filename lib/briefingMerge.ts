@@ -101,3 +101,14 @@ export function periodStatuses(input: {
   }
   return statuses;
 }
+
+// 반의 학교급 — 레벨 값을 먼저, 없으면 반 이름(초5A·중2A·고3 E반)으로 판단.
+export function schoolLevelOf(className: string, level: string): "초등" | "중등" | "고등" | null {
+  for (const s of [level, className]) {
+    const t = (s ?? "").trim();
+    if (/초/.test(t.slice(0, 2)) || /초등/.test(t)) return "초등";
+    if (/중/.test(t.slice(0, 2)) || /중등/.test(t)) return "중등";
+    if (/고/.test(t.slice(0, 2)) || /고등/.test(t)) return "고등";
+  }
+  return null;
+}

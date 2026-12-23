@@ -2,6 +2,7 @@
 // 수업기록 화면이 바로 열린다. 채널: SLACK_BRIEFING_CHANNEL_ID(없으면 SLACK_TASK_CHANNEL_ID).
 import { getDailyBriefingBundle, type DailyBriefingClass } from "./notion";
 import { postSlackMessage } from "./slack";
+import { schoolLevelOf } from "./briefingMerge";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -25,19 +26,39 @@ export function formatGapSlackMessage(date: string, classes: DailyBriefingClass[
   return lines.join("\n");
 }
 
-export function briefingChannel(): string | undefined {
-  return process.env.SLACK_BRIEFING_CHANNEL_ID || process.env.SLACK_TASK_CHANNEL_ID || undefined;
+// SLACK_BRIEFING_CHANNELS="초등=#채널,중등=#채널,고등=#채널" — 학교급별 채널(채널 ID 또는 #이름).
+// 없으면 SLACK_BRIEFING_CHANNEL_ID 한 곳으로. 학교급을 모르는 반은 SLACK_BRIEFING_CHANNEL_ID,
+// 그것도 없으면 학교급 채널 모두에 보낸다(안내가 빠지지 않게).
+export function routeGapsToChannels(classes: DailyBriefingClass[]): Map<string, DailyBriefingClass[]> {
+  const byLevel = new Map<string, string>();
+  for (const part of (process.env.SLACK_BRIEFING_CHANNELS ?? "").split(",")) {
+    const [k, v] = part.split("=").map((x) => x?.trim());
+    if (k && v) byLevel.set(k, v);
+  }
+  const fallback = process.env.SLACK_BRIEFING_CHANNEL_ID || undefined;
+  const out = new Map<string, DailyBriefingClass[]>();
+  const add = (ch: string, c: DailyBriefingClass) => out.set(ch, [...(out.get(ch) ?? []), c]);
+  for (const c of classes) {
+    if (c.complete) continue;
+    const lv = schoolLevelOf(c.className, c.level);
+    const ch = lv ? byLevel.get(lv) ?? fallback : fallback;
+    if (ch) add(ch, c);
+    else if (!lv) for (const v of new Set(byLevel.values())) add(v, c);
+  }
+  return out;
 }
 
-export async function sendBriefingGapNotice(date: string, base: string): Promise<{ sent: boolean; gapCount: number; reason?: string }> {
-  const channel = briefingChannel();
+export async function sendBriefingGapNotice(date: string, base: string): Promise<{ sent: boolean; gapCount: number; channels?: number; reason?: string }> {
   const classes = await getDailyBriefingBundle(date);
-  const text = formatGapSlackMessage(date, classes, base);
   const gapCount = classes.reduce((n, c) => n + c.periods.filter((p) => !p.recorded).length, 0);
-  if (!text) return { sent: false, gapCount: 0, reason: "미입력 없음" };
-  if (!channel) return { sent: false, gapCount, reason: "Slack 채널 미설정" };
-  await postSlackMessage(channel, text);
-  return { sent: true, gapCount };
+  if (gapCount === 0) return { sent: false, gapCount: 0, reason: "미입력 없음" };
+  const routes = routeGapsToChannels(classes);
+  if (routes.size === 0) return { sent: false, gapCount, reason: "Slack 채널 미설정" };
+  for (const [channel, list] of routes) {
+    const text = formatGapSlackMessage(date, list, base);
+    if (text) await postSlackMessage(channel, text);
+  }
+  return { sent: true, gapCount, channels: routes.size };
 }
 
 export function appBaseUrl(requestOrigin: string): string {

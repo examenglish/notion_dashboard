@@ -8603,6 +8603,7 @@ export async function listPublishedStepsByPath(path: string): Promise<ManualStep
 export type DailyBriefingClass = {
   classId: string;
   className: string;
+  level: string;
   periods: PeriodStatus[];
   complete: boolean;
   briefings: { studentId: string; studentName: string; text: string }[];
@@ -8665,6 +8666,7 @@ export async function getDailyBriefingBundle(date: string): Promise<DailyBriefin
     out.push({
       classId: c.id,
       className: c.name,
+      level: (c.level as string | null) ?? "",
       periods,
       complete: periods.every((p) => p.recorded),
       briefings: buildClassBriefings({ date, className: c.name, records, studentNames }),
