@@ -125,7 +125,7 @@ export default async function DirectorMakeupsPage({ searchParams }: { searchPara
                 </div>
 
                 <p className="mt-3 text-xs text-muted-foreground">
-                  담당자 변경·삭제는 <Link href="/director/dashboard">오늘 대시보드</Link>의 “보강·재시 확정 현황”에서 할 수 있습니다.
+                  담당자 변경·삭제는 <Link href="/director#today-overview">홈의 오늘 현황</Link> “보강·재시 확정 현황”에서 할 수 있습니다.
                 </p>
               </>
             )}

@@ -20,23 +20,28 @@ describe("원장 화면 정보구조(역할별 메뉴)", () => {
     for (const role of ["행정", "강사", "조교"]) expect(hrefs(role)).not.toContain("/director/student-levels");
   });
 
-  it("조교 메뉴는 짧게 — 내 업무·학생·보강/재시·기록·자료, 리포트·운영·등록 없음", () => {
+  it("원장 메뉴는 하루 흐름 순서 5개 — 오늘·수업·학생·보강/재시·관리", () => {
+    expect(navForRole("원장").map((g) => g.label)).toEqual(["오늘", "수업", "학생", "보강 · 재시", "관리"]);
+    expect(hrefs("원장")).not.toContain("/director/dashboard");
+  });
+
+  it("조교 메뉴는 짧게 — 오늘·수업·학생·보강/재시·자료, 리포트·운영·등록 없음", () => {
     const groups = navForRole("조교");
-    expect(groups.map((g) => g.label)).toEqual(["내 업무", "학생", "보강 · 재시험", "기록 입력", "자료 · 출력"]);
+    expect(groups.map((g) => g.label)).toEqual(["오늘", "수업", "학생", "보강 · 재시", "자료"]);
     expect(hrefs("조교")).not.toContain("/director/reports");
     expect(hrefs("조교")).not.toContain("/director/input?tab=ops");
     expect(hrefs("조교")).not.toContain("/director/input?tab=students");
   });
 
-  it("행정은 오늘 현황·업무·학생 등록·보강/일정·리포트를 본다", () => {
+  it("행정은 업무·학생 등록·보강/일정·리포트를 본다(오늘 현황은 홈)", () => {
     const h = hrefs("행정");
-    for (const x of ["/director/dashboard", "/director/tasks", "/director/input?tab=students", "/director/makeups", "/director/reports"]) expect(h).toContain(x);
+    for (const x of ["/director/tasks", "/director/input?tab=students", "/director/makeups", "/director/reports"]) expect(h).toContain(x);
   });
 
   it("현재 위치: 입력 탭과 보강 화면을 올바른 카테고리로 찾는다", () => {
     expect(findNavLocation("/director/input", "records")?.link.label).toBe("수업 · 코칭 기록");
     expect(findNavLocation("/director/input", null)?.link.label).toBe("일정 등록");
-    expect(findNavLocation("/director/makeups", null)?.group.label).toBe("수업 관리");
+    expect(findNavLocation("/director/makeups", null)?.group.label).toBe("보강 · 재시");
     expect(findNavLocation("/director/manuals/abc/review", null)?.link.label).toBe("매뉴얼");
   });
 });

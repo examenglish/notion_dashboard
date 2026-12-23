@@ -21,8 +21,8 @@ export default async function TopBar({
       </Link>
       <span className="topbar-branch">{branchName}</span>
       <nav>
-        <Link href="/director/dashboard" className={`navlink ${active === "dashboard" ? "active" : ""}`}>
-          대시보드
+        <Link href="/director" className={`navlink ${active === "dashboard" ? "active" : ""}`}>
+          홈
         </Link>
         <Link href="/director/input" className={`navlink ${active === "input" ? "active" : ""}`}>
           입력

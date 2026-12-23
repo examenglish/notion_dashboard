@@ -1388,7 +1388,7 @@ async function runScheduleView(date: string, staffId: string | undefined): Promi
   const dueToday = mine.filter((t) => t.date === date).length;
   lines.push(`· 내 미완료 업무 ${mine.length}건(오늘 예정 ${dueToday}건)`);
   if (lines.length === 2 && mine.length === 0) lines.splice(1, 0, "· 등록된 일정이 없습니다.");
-  lines.push("자세히 보기: 대시보드(/director/dashboard) · 내 업무(/director/tasks)");
+  lines.push("자세히 보기: 홈 오늘 현황(/director) · 내 업무(/director/tasks)");
   return { route: "schedule_view", label: "일정 조회", status: "완료", message: lines.join("\n") };
 }
 
