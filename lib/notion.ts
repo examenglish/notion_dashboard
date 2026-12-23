@@ -643,13 +643,24 @@ async function listClassesRaw() {
 // DB relation에는 남아 있어도(과거 담당 관계 보존) 현재 담당자가 아니므로
 // inactiveAssistantIds로 따로 주고, 재직 담당자가 아무도 없으면 needsReassign.
 // 담당 조교를 쓰는 모든 곳(배정 화면, 조교 "내 담당반", 업무 자동배정)이 이걸 거친다.
+// 담당교사(이름 텍스트)·요일별 교시 담당교사도 퇴사한 직원 이름은 빼서 "미배정"으로 보여 준다.
+// 직원 목록에 없는 이름(외부 강사 등)은 건드리지 않는다 — 퇴사로 표시된 이름만 뺀다.
 export async function listClasses() {
-  const [classes, active] = await Promise.all([listClassesRaw(), listStaff()]);
+  const [classes, active, accounts] = await Promise.all([listClassesRaw(), listStaff(), listStaffAccounts().catch(() => [])]);
   const activeIds = new Set(active.map((s) => s.id));
+  const activeNames = new Set(active.map((s) => s.name.trim()));
+  const resignedNames = new Set(accounts.filter((a) => !a.active && !activeNames.has(a.name.trim())).map((a) => a.name.trim()));
+  const isResigned = (name: string) => resignedNames.has(name.trim());
   return classes.map(({ assistantHistory: _history, ...c }) => {
     const assistantIds = c.assistantIds.filter((id) => activeIds.has(id));
     const inactiveAssistantIds = c.assistantIds.filter((id) => !activeIds.has(id));
-    return { ...c, assistantIds, inactiveAssistantIds, needsReassign: assistantIds.length === 0 && inactiveAssistantIds.length > 0 };
+    const teachers = c.teachers.filter((t) => !isResigned(t));
+    const dayTeachers: DayTeachers = {};
+    for (const [day, periods] of Object.entries(c.dayTeachers)) {
+      const kept = Object.fromEntries(Object.entries(periods).filter(([, t]) => !isResigned(t)));
+      if (Object.keys(kept).length > 0) dayTeachers[day] = kept;
+    }
+    return { ...c, teachers, dayTeachers, assistantIds, inactiveAssistantIds, needsReassign: assistantIds.length === 0 && inactiveAssistantIds.length > 0 };
   });
 }
 
