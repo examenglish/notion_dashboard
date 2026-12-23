@@ -125,9 +125,9 @@ export async function addSlackReaction(
 // 폭탄 방지) — 호출부(app/api/tasks/**)가 REVIEW/URGENT/신규배정에만 쓴다.
 // SLACK_TASK_CHANNEL_ID가 설정되어 있지 않으면 조용히 아무 일도 하지 않는다
 // (기존 배포가 이 env var 없이도 그대로 동작해야 하므로).
-export async function postSlackMessage(channel: string | undefined, text: string): Promise<void> {
-  if (!channel) return;
-  await slackApi("chat.postMessage", { channel, text });
+export async function postSlackMessage(channel: string | undefined, text: string): Promise<boolean> {
+  if (!channel) return false;
+  return !!(await slackApi("chat.postMessage", { channel, text }));
 }
 
 // 신규 업무 배정 알림(섹션15) — app/api/tasks/from-text, app/api/tasks/[id]/followup

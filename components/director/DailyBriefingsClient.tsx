@@ -48,7 +48,7 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return setNotifyMsg(data.error ?? "보내지 못했습니다.");
-    setNotifyMsg(data.sent ? `Slack으로 미입력 ${data.gapCount}건을 안내했습니다.` : `보내지 않음: ${data.reason}`);
+    setNotifyMsg(data.reason ? `${data.sent ? "일부만 보냄" : "보내지 못함"}: ${data.reason}` : `Slack 채널 ${data.channels}곳에 안내했습니다.`);
   }
 
   const gapCount = classes?.reduce((n, c) => n + c.periods.filter((p) => !p.recorded).length, 0) ?? 0;

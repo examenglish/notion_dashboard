@@ -62,9 +62,13 @@ export async function sendBriefingGapNotice(
   if (gapCount === 0) return { sent: false, gapCount: 0, reason: "미입력 없음" };
   const routes = routeGapsToChannels(classes);
   if (routes.size === 0) return { sent: false, gapCount, reason: "Slack 채널 미설정" };
+  const failed: string[] = [];
   for (const [channel, list] of routes) {
     const text = formatGapSlackMessage(date, list, base);
-    if (text) await postSlackMessage(channel, text);
+    if (text && !(await postSlackMessage(channel, text))) failed.push(channel);
+  }
+  if (failed.length > 0) {
+    return { sent: failed.length < routes.size, gapCount, channels: routes.size - failed.length, reason: `Slack 발송 실패(${failed.join(", ")}) — 봇 권한(chat:write)과 채널 초대를 확인해 주세요` };
   }
   return { sent: true, gapCount, channels: routes.size };
 }
