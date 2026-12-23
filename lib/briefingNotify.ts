@@ -48,8 +48,16 @@ export function routeGapsToChannels(classes: DailyBriefingClass[]): Map<string, 
   return out;
 }
 
-export async function sendBriefingGapNotice(date: string, base: string): Promise<{ sent: boolean; gapCount: number; channels?: number; reason?: string }> {
-  const classes = await getDailyBriefingBundle(date);
+// only: 화면에서 고른 반·교시만 보낼 때 ["classId|1교시", ...] (없으면 미입력 전부)
+export async function sendBriefingGapNotice(
+  date: string,
+  base: string,
+  only?: string[]
+): Promise<{ sent: boolean; gapCount: number; channels?: number; reason?: string }> {
+  const pick = only ? new Set(only) : null;
+  const classes = (await getDailyBriefingBundle(date))
+    .map((c) => (pick ? { ...c, periods: c.periods.map((p) => (pick.has(`${c.classId}|${p.period}`) ? p : { ...p, recorded: true })) } : c))
+    .map((c) => ({ ...c, complete: c.periods.every((p) => p.recorded) }));
   const gapCount = classes.reduce((n, c) => n + c.periods.filter((p) => !p.recorded).length, 0);
   if (gapCount === 0) return { sent: false, gapCount: 0, reason: "미입력 없음" };
   const routes = routeGapsToChannels(classes);

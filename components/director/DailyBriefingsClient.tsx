@@ -11,6 +11,8 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
   const [openId, setOpenId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [notifyMsg, setNotifyMsg] = useState<string | null>(null);
+  // 미입력 교시 중 Slack으로 보낼 것("classId|교시") — 반 체크로 그 반 미입력 전부, 교시 체크로 하나씩
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setClasses(null);
@@ -20,6 +22,7 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "불러오지 못했습니다.");
       setClasses(data.classes);
+      setSelected(new Set());
     } catch (e) {
       setError(e instanceof Error ? e.message : "불러오지 못했습니다.");
     }
@@ -38,13 +41,25 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
 
   async function notify() {
     setNotifyMsg("보내는 중…");
-    const res = await fetch(`/api/briefings/daily?date=${date}`, { method: "POST" });
+    const res = await fetch(`/api/briefings/daily?date=${date}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ only: Array.from(selected) }),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return setNotifyMsg(data.error ?? "보내지 못했습니다.");
     setNotifyMsg(data.sent ? `Slack으로 미입력 ${data.gapCount}건을 안내했습니다.` : `보내지 않음: ${data.reason}`);
   }
 
   const gapCount = classes?.reduce((n, c) => n + c.periods.filter((p) => !p.recorded).length, 0) ?? 0;
+  const allGapKeys = classes?.flatMap((c) => c.periods.filter((p) => !p.recorded).map((p) => `${c.classId}|${p.period}`)) ?? [];
+  const toggle = (k: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
   const doneCount = classes?.filter((c) => c.complete).length ?? 0;
 
   return (
@@ -58,7 +73,13 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
           </span>
         )}
         {canNotify && gapCount > 0 && (
-          <button type="button" className="secondary" onClick={notify}>미입력 선생님께 Slack 안내</button>
+          <>
+            <button type="button" className="secondary" onClick={notify} disabled={selected.size === 0}>
+              고른 {selected.size}건 Slack 안내
+            </button>
+            <button type="button" className="secondary" onClick={() => setSelected(new Set(allGapKeys))}>전체 선택</button>
+            <button type="button" className="secondary" onClick={() => setSelected(new Set())}>선택 해제</button>
+          </>
         )}
       </div>
       {notifyMsg && <p className="muted" style={{ marginTop: 8 }}>{notifyMsg}</p>}
@@ -73,11 +94,40 @@ export default function DailyBriefingsClient({ initialDate, canNotify }: { initi
           return (
             <div key={c.classId} style={{ border: "1px solid var(--border, #e5e7eb)", borderRadius: 8, padding: 12 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-                <strong>{c.complete ? "✅" : "⬜"} {c.className}</strong>
-                <span className="muted" style={{ fontSize: 13 }}>
-                  {c.periods
-                    .map((p) => `${p.period || "수업"} ${p.recorded ? "✅" : "⬜미입력"}${p.teacher ? `(${p.teacher})` : ""}`)
-                    .join(" · ")}
+                {(() => {
+                  const keys = c.periods.filter((p) => !p.recorded).map((p) => `${c.classId}|${p.period}`);
+                  if (c.complete || !canNotify) return <strong>{c.complete ? "✅" : "⬜"} {c.className}</strong>;
+                  const all = keys.every((k) => selected.has(k));
+                  return (
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, margin: 0, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={all}
+                        onChange={() =>
+                          setSelected((cur) => {
+                            const next = new Set(cur);
+                            keys.forEach((k) => (all ? next.delete(k) : next.add(k)));
+                            return next;
+                          })
+                        }
+                      />
+                      <strong>{c.className}</strong>
+                    </label>
+                  );
+                })()}
+                <span className="muted" style={{ fontSize: 13, display: "flex", flexWrap: "wrap", gap: 10 }}>
+                  {c.periods.map((p) => {
+                    const label = `${p.period || "수업"} ${p.recorded ? "✅" : "미입력"}${p.teacher ? `(${p.teacher})` : ""}`;
+                    const k = `${c.classId}|${p.period}`;
+                    return p.recorded || !canNotify ? (
+                      <span key={k}>{label}</span>
+                    ) : (
+                      <label key={k} style={{ display: "flex", alignItems: "center", gap: 4, margin: 0, fontWeight: 400, cursor: "pointer" }}>
+                        <input type="checkbox" checked={selected.has(k)} onChange={() => toggle(k)} />
+                        {label}
+                      </label>
+                    );
+                  })}
                 </span>
                 <span style={{ flex: 1 }} />
                 {c.briefings.length > 0 && (
