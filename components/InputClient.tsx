@@ -44,7 +44,7 @@ import { todayKST as todayStr } from "@/lib/date";
 import { stripClassSuffix, achievementScoreToRaw } from "@/lib/format";
 import type { MemoryImportRow, MemoryStudent } from "@/lib/memoryScores";
 
-type ClassOption = { id: string; name: string; type?: string };
+type ClassOption = { id: string; name: string; type?: string; days?: string[] };
 type RosterStudent = { id: string; name: string };
 // 그날 테스트/과제 채점 한 건 — "항목종류"(예: 단어테스트)와 정답수/총문항수.
 // correct/total은 입력 중 빈 문자열을 허용해야 해서(다 채우기 전에는 숫자로
@@ -142,6 +142,9 @@ function ClassRecordForm({
   }, [classId, date]);
   // 반 목록 학교급 필터 — 아무것도 안 고르면 전체.
   const [levelFilter, setLevelFilter] = useState<SchoolLevel[]>([]);
+  // 반이 너무 많이 펼쳐져 찾기 힘들다 — 기본은 "고른 날짜에 수업이 있는 반"만, 반을 고르면 목록을 접는다.
+  const [onlyDayClasses, setOnlyDayClasses] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(!initialClassId);
   // 반을 모를 때 학생 이름으로 찾아 그 학생의 반을 바로 고른다.
   const [studentQuery, setStudentQuery] = useState("");
   const [studentHits, setStudentHits] = useState<{ id: string; name: string; classIds: string[] }[]>([]);
@@ -209,11 +212,19 @@ function ClassRecordForm({
 
   // 시험대비반은 기본적으로 목록에서 숨기되(체크박스로 펼쳐볼 수 있음), 이미
   // 골라둔 반이 시험대비반이면 체크를 나중에 꺼도 선택값이 안 사라지게 한다.
-  const visibleClasses = classes.filter(
+  const weekday = "일월화수목금토"[new Date(`${date}T00:00:00`).getDay()];
+  const hasClassOn = (c: ClassOption) => (c.days ?? []).includes(weekday);
+  const classQuery = studentQuery.trim().replace(/\s+/g, "");
+  const nameMatched = classQuery ? classes.filter((c) => stripClassSuffix(c.name).replace(/\s+/g, "").includes(classQuery)) : [];
+  const baseVisible = classes.filter(
     (c) =>
-      c.id === classId ||
-      ((includeExamClasses || c.type !== "시험대비") &&
-        (levelFilter.length === 0 || levelFilter.includes(schoolLevelOf(c.name) as SchoolLevel)))
+      (includeExamClasses || c.type !== "시험대비") &&
+      (levelFilter.length === 0 || levelFilter.includes(schoolLevelOf(c.name) as SchoolLevel))
+  );
+  const dayVisible = baseVisible.filter(hasClassOn);
+  // 검색어가 반 이름과 맞으면 그 반들만(요일·학교급 필터 무시), 아니면 필터 결과. 고른 반은 늘 남긴다.
+  const visibleClasses = (nameMatched.length > 0 ? nameMatched : onlyDayClasses ? dayVisible : baseVisible).concat(
+    classes.filter((c) => c.id === classId && !(nameMatched.length > 0 ? nameMatched : onlyDayClasses ? dayVisible : baseVisible).includes(c))
   );
 
   useEffect(() => {
@@ -655,7 +666,7 @@ function ClassRecordForm({
               type="search"
               value={studentQuery}
               onChange={(e) => setStudentQuery(e.target.value)}
-              placeholder="반을 모르면 학생 이름으로 검색 (예: 김정아)"
+              placeholder="반 이름 또는 학생 이름으로 검색 (예: 중2A, 김정아)"
               style={{ marginBottom: 6 }}
             />
             {studentQuery.trim() && (
@@ -674,6 +685,7 @@ function ClassRecordForm({
                           setClassId(c.id);
                           setManualClassName("");
                           setStudentQuery("");
+                          setPickerOpen(false);
                         }}
                       >
                         {st.name} → {recordStatusLabel(recordStatus[c.id])}
@@ -686,7 +698,25 @@ function ClassRecordForm({
                 )}
               </div>
             )}
+            {classId && !pickerOpen && !studentQuery.trim() ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" role="radio" aria-checked style={{ padding: "4px 12px", fontSize: 14 }}>
+                  {(() => {
+                    const c = classes.find((x) => x.id === classId);
+                    return c ? `${recordStatusLabel(recordStatus[c.id])}${stripClassSuffix(c.name)}` : "선택한 반";
+                  })()}
+                </button>
+                <button type="button" className="secondary" style={{ padding: "4px 10px", fontSize: 13 }} onClick={() => setPickerOpen(true)}>
+                  다른 반 고르기
+                </button>
+              </div>
+            ) : (
+            <>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, margin: 0 }}>
+                <input type="checkbox" checked={onlyDayClasses} onChange={(e) => setOnlyDayClasses(e.target.checked)} />
+                {weekday}요일 수업 반만 ({dayVisible.length})
+              </label>
               {SCHOOL_LEVELS.map((lv) => (
                 <label key={lv} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 400, margin: 0 }}>
                   <input
@@ -724,13 +754,21 @@ function ClassRecordForm({
                   onClick={() => {
                     setClassId(c.id);
                     setManualClassName("");
+                    setStudentQuery("");
+                    setPickerOpen(false);
                   }}
                 >
                   {`${recordStatusLabel(recordStatus[c.id])}${c.type === "시험대비" ? `[시험대비] ${stripClassSuffix(c.name)}` : stripClassSuffix(c.name)}`}
                 </button>
               ))}
-              {visibleClasses.length === 0 && <span className="muted" style={{ fontSize: 13 }}>해당하는 반이 없습니다.</span>}
+              {visibleClasses.length === 0 && (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {onlyDayClasses ? `${weekday}요일에 수업이 잡힌 반이 없습니다. 위 "${weekday}요일 수업 반만"을 끄면 전체 반이 보입니다.` : "해당하는 반이 없습니다."}
+                </span>
+              )}
             </div>
+            </>
+            )}
             {classId && (
               <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>
                 {recordStatus[classId]?.length
