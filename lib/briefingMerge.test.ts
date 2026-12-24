@@ -48,3 +48,14 @@ describe("briefingNotify 학교급", () => {
     expect(schoolLevelOf("화목 특강", "")).toBe(null);
   });
 });
+
+describe("단어 점수가 있으면 통과/미통과 줄 생략", () => {
+  it("메모리 점수만 남긴다", async () => {
+    const { formatBriefingText } = await import("./briefingFormat");
+    const base = { date: "2026-12-22", className: "중2A", studentName: "김", progress: "p", homework: "", nextAssignment: "", notice: "", vocabFail: true, homeworkIncomplete: false, absent: false };
+    const withScore = formatBriefingText({ ...base, scores: [{ type: "단어테스트", raw: "20/25" }] });
+    expect(withScore).not.toContain("미통과");
+    expect(withScore).toContain("단어테스트: 20/25점");
+    expect(formatBriefingText(base)).toContain("단어테스트: 미통과");
+  });
+});

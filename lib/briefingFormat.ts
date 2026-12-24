@@ -82,11 +82,11 @@ export function formatBriefingText(input: {
   if (input.absent) {
     lines.push("", "출결: 결석");
   } else {
-    lines.push(
-      "",
-      `단어테스트: ${input.vocabFail ? "미통과 (재시험 필요)" : "통과"}`,
-      `과제 수행: ${input.homeworkIncomplete ? "미완료" : "완료"}`
-    );
+    // 단어 점수(메모리에서 가져온 단어테스트·단어재시험 등)가 있으면 통과/미통과 줄은 빼고 점수만 적는다.
+    const hasVocabScore = (input.scores ?? []).some((s) => s.type.trim().startsWith("단어") && s.raw.trim() !== "");
+    lines.push("");
+    if (!hasVocabScore) lines.push(`단어테스트: ${input.vocabFail ? "미통과 (재시험 필요)" : "통과"}`);
+    lines.push(`과제 수행: ${input.homeworkIncomplete ? "미완료" : "완료"}`);
   }
   lines.push(...formatScoreLines(input.scores));
   const notice = merged ? Array.from(new Set(merged.map((s) => s.notice?.trim()).filter(Boolean))).join(" / ") : input.notice;
